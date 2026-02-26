@@ -119,6 +119,7 @@ class KISS():
     CMD_HASHES      = 0x60
     CMD_FW_HASH     = 0x58
     CMD_FW_UPD      = 0x61
+    CMD_BCN_KEY     = 0x86
 
     DETECT_REQ      = 0x73
     DETECT_RESP     = 0x46
@@ -810,6 +811,14 @@ class RNode():
         written = self.serial.write(kiss_command)
         if written != len(kiss_command):
             raise IOError("An IO error occurred while sending firmware hash to device")
+
+    def set_beacon_key(self, key_bytes):
+        data = KISS.escape(key_bytes)
+        kiss_command = bytes([KISS.FEND])+bytes([KISS.CMD_BCN_KEY])+data+bytes([KISS.FEND])
+
+        written = self.serial.write(kiss_command)
+        if written != len(kiss_command):
+            raise IOError("An IO error occurred while sending beacon key to device")
 
     def indicate_firmware_update(self):
         kiss_command = bytes([KISS.FEND])+bytes([KISS.CMD_FW_UPD])+bytes([0x01])+bytes([KISS.FEND])
@@ -1537,6 +1546,7 @@ def main():
         parser.add_argument("-k", "--key", action="store_true", help="Generate a new signing key and exit") # 
         parser.add_argument("-S", "--sign", action="store_true", help="Display public part of signing key")
         parser.add_argument("-H", "--firmware-hash", action="store", help="Set installed firmware hash")
+        parser.add_argument("--beacon-key", action="store", metavar="hex", type=str, default=None, help="Set beacon encryption key (64 hex bytes: X25519 pub + identity hash + dest hash)")
         parser.add_argument("-K", "--get-target-firmware-hash", action="store_true", help=argparse.SUPPRESS) # Get target firmware hash from device
         parser.add_argument("-L", "--get-firmware-hash", action="store_true", help=argparse.SUPPRESS) # Get calculated firmware hash from device
         parser.add_argument("--platform", action="store", metavar="platform", type=str, default=None, help="Platform specification for device bootstrap")
@@ -4424,6 +4434,23 @@ def main():
 
                 else:
                     RNS.log("This device has not been provisioned yet, cannot set firmware hash")
+                    graceful_exit(77)
+
+            if args.beacon_key != None:
+                if rnode.provisioned:
+                    try:
+                        key_data = bytes.fromhex(args.beacon_key)
+                        if len(key_data) != 64:
+                            raise ValueError("Beacon key must be exactly 64 bytes")
+
+                        rnode.set_beacon_key(key_data)
+                        RNS.log("Beacon encryption key set")
+                    except Exception as e:
+                        RNS.log("The provided value was not a valid 64-byte beacon key")
+                        graceful_exit(78)
+
+                else:
+                    RNS.log("This device has not been provisioned yet, cannot set beacon key")
                     graceful_exit(77)
 
             if args.get_target_firmware_hash:
